@@ -1,0 +1,46 @@
+name: Unpack previews
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ferrari.zip
+      - crow.zip
+      - .github/workflows/unzip.yml
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack zips into folders
+        run: |
+          python3 <<'PY'
+          import zipfile, pathlib, shutil
+          for name in ('ferrari', 'crow'):
+              dest = pathlib.Path(name)
+              if dest.exists():
+                  shutil.rmtree(dest)
+              dest.mkdir()
+              with zipfile.ZipFile(name + '.zip') as z:
+                  z.extractall(dest)
+              for junk in list(dest.rglob('__MACOSX')):
+                  shutil.rmtree(junk, ignore_errors=True)
+              if not (dest / 'index.html').exists():
+                  found = sorted(dest.rglob('index.html'), key=lambda p: len(p.parts))
+                  if found:
+                      src = found[0].parent
+                      tmp = pathlib.Path('.tmp-' + name)
+                      if tmp.exists():
+                          shutil.rmtree(tmp)
+                      shutil.move(str(src), str(tmp))
+                      shutil.rmtree(dest)
+                      shutil.move(str(tmp), str(dest))
+              print(name, sorted(p.name for p in dest.iterdir()))
+          PY
+      - name: Commit unpacked folders
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ferrari crow
+          git diff --cached --quiet || (git commit -m 'Unpack previews' && git push)
